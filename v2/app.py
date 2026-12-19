@@ -17,10 +17,10 @@ from pydantic import BaseModel
 
 if __package__:
     from . import access
-    from .engine import score, metrics
+    from .engine import assess, merchants, metrics
 else:
     import access
-    from engine import score, metrics
+    from engine import assess, merchants, metrics
 
 app = FastAPI()
 access.register(app)
@@ -47,6 +47,11 @@ prices = {"Studio buds": 1299, "Wave headphones": 6499, "Pro laptop": 84999}
 
 
 class Cart(BaseModel):
+    method: Literal["Standard", "UPI"] = "Standard"
+    merchant: Literal["Pulse Supply", "Demo Bazaar", "Demo Outlet"] = "Pulse Supply"
+    first_payee: bool = False
+    collect: bool = False
+    mismatch: bool = False
     product: Literal["Studio buds", "Wave headphones", "Pro laptop"]
     device: bool = False
     location: bool = False
@@ -96,7 +101,7 @@ def create(cart, sim=False, owner=None, username=None):
         )
         amount = prices[cart.product]
         start = time.perf_counter()
-        data = score(amount, cart.device, cart.location, count)
+        data = assess(cart, amount, count)
         data.update(
             ms=round((time.perf_counter() - start) * 1000, 2),
             amount=amount,
@@ -145,6 +150,11 @@ def simulate(mode: Literal["stream", "spike"] = "stream"):
         create(
             Cart(
                 product="Pro laptop" if spike else random.choice(list(prices)),
+                method="UPI" if spike or random.random() < 0.6 else "Standard",
+                merchant=random.choices(list(merchants), weights=[80, 13, 7])[0],
+                first_payee=random.random() < 0.4,
+                collect=spike or random.random() < 0.12,
+                mismatch=spike or random.random() < 0.08,
                 device=spike or random.random() < 0.35,
                 location=spike or random.random() < 0.22,
             ),
@@ -155,7 +165,7 @@ def simulate(mode: Literal["stream", "spike"] = "stream"):
 
 @app.get("/catalog")
 def catalog():
-    return dict(prices=prices, key=key, rows=[], metrics={})
+    return dict(prices=prices, merchants=merchants, key=key, rows=[], metrics={})
 
 
 stream_task = None
@@ -186,6 +196,7 @@ def feed():
             running=stream_task is not None and not stream_task.done(),
             rows=list(map(present, rows)),
             prices=prices,
+            merchants=merchants,
             key=key,
             metrics=metrics,
         )

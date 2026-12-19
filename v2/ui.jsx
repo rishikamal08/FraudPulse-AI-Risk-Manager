@@ -33,6 +33,108 @@ async function post(path, data) {
     );
   return value;
 }
+function PaymentScenario({ cart, set, merchants }) {
+  const [age, rate, volume, changed] = merchants?.[cart.merchant] || [];
+  return (
+    <div className="border-y py-4 my-4">
+      <h3>Payment scenario</h3>
+      <p>Fictional sellers · Synthetic risk signals</p>
+      <label className="block mt-4">
+        Merchant
+        <select
+          className="block w-full mt-1"
+          value={cart.merchant}
+          onChange={(e) => set({ ...cart, merchant: e.target.value })}
+        >
+          {Object.keys(merchants || {}).map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
+      </label>
+      <p className="mt-2">
+        {age} days active · {rate}% disputes · {volume}× usual sales
+        {changed ? " · Payout account changed" : ""}
+      </p>
+      <label className="block mt-4">
+        Payment method
+        <select
+          className="block w-full mt-1"
+          value={cart.method}
+          onChange={(e) => set({ ...cart, method: e.target.value })}
+        >
+          <option>Standard</option>
+          <option>UPI</option>
+        </select>
+      </label>
+      {cart.method === "UPI" && (
+        <div className="mt-3 bg-teal-50 p-3 rounded-lg">
+          {[
+            ["first_payee", "First payment to payee"],
+            ["collect", "Unexpected collect request"],
+            ["mismatch", "Payee name mismatch"],
+          ].map(([k, label]) => (
+            <label key={k} className="block mb-2">
+              <input
+                type="checkbox"
+                checked={!!cart[k]}
+                onChange={(e) => set({ ...cart, [k]: e.target.checked })}
+              />{" "}
+              {label}
+            </label>
+          ))}
+          <p>
+            Never enter a UPI PIN to receive money. This demo does not connect
+            to a UPI app.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+function Checks({ r }) {
+  if (!r.scores) return null;
+  return (
+    <section className="my-4">
+      <h3>
+        {r.merchant} · {r.method}
+      </h3>
+      <p>Demo scores out of 100 · Highest sets the initial decision</p>
+      {Object.entries(r.scores).map(([label, value]) => (
+        <div key={label} className="flex justify-between my-2">
+          {label}
+          <strong
+            className={
+              value >= 75 ? "Blocked" : value >= 25 ? "Review" : "Approved"
+            }
+          >
+            {value}
+          </strong>
+        </div>
+      ))}
+      {r.scores.UPI >= 25 && (
+        <p className="text-amber-900">
+          Verify the recipient independently. Decline unexpected requests for
+          money.
+        </p>
+      )}
+      {r.scores.Merchant >= 25 && (
+        <p className="text-amber-900">
+          Review seller disputes, sales volume and payout changes before
+          proceeding.
+        </p>
+      )}
+      <details className="mt-3">
+        <summary className="cursor-pointer">Scenario details</summary>
+        {Object.entries(r.signals).map(([k, v]) => (
+          <p key={k}>
+            {k} · {typeof v === "boolean" ? (v ? "Yes" : "No") : v}
+          </p>
+        ))}
+      </details>
+    </section>
+  );
+}
+
 function Factors({ r }) {
   return (
     <>
@@ -53,7 +155,8 @@ function Factors({ r }) {
         {r.device ? "New" : "Known"} device · {r.location ? "Changed" : "Usual"}{" "}
         location · {r.attempts} attempts in 60s
       </p>
-      <h3>Why this score?</h3>
+      <Checks r={r} />
+      <h3>{r.driver || "Checkout"} score explanation</h3>
       <p>SHAP contributions to log odds. Positive values increase risk.</p>
       {Object.entries(r.factors).map(([k, v]) => (
         <div className="flex justify-between mt-3" key={k}>
@@ -73,6 +176,8 @@ function Factors({ r }) {
 function Shop({ data, run, name, initial = null }) {
   const [cart, set] = useState({
       account: "Asha",
+      method: "Standard",
+      merchant: "Pulse Supply",
       product: "Studio buds",
       device: false,
       location: false,
@@ -186,6 +291,11 @@ function Shop({ data, run, name, initial = null }) {
                   </select>
                 </label>
               )}
+              <PaymentScenario
+                cart={cart}
+                set={set}
+                merchants={data.merchants}
+              />
               {["device", "location"].map((k) => (
                 <label key={k} className="block my-4">
                   <input
@@ -479,12 +589,13 @@ function Gate() {
       .catch(() => warn("Unable to connect. Refresh to retry."));
   }, []);
   if (!session) return <main>{error || "Connecting to FraudPulse…"}</main>;
-  if (session.username)
-    return <Customer name={session.username} page={hash} />;
+  if (session.username) return <Customer name={session.username} page={hash} />;
   if (!session.analyst && !["#analyst", "#shop"].includes(hash))
     return <CustomerLogin />;
   if (session.analyst || hash === "#shop")
-    return <App analyst={session.analyst} page={hash==="#analyst"?"":hash} />;
+    return (
+      <App analyst={session.analyst} page={hash === "#analyst" ? "" : hash} />
+    );
   return (
     <main className="max-w-md mx-auto mt-12">
       <article style={{ padding: 32 }}>
@@ -592,7 +703,7 @@ function App({ analyst, page }) {
   const list = rows.filter(
     (r) =>
       (filter === "All" || filter === r.status) &&
-      [r.account, r.id, r.product]
+      [r.account, r.id, r.product, r.merchant, r.driver, r.method]
         .join(" ")
         .toLowerCase()
         .includes(q.toLowerCase()),
@@ -646,7 +757,7 @@ function App({ analyst, page }) {
           <Shop data={data} run={run} />
         ) : page === "#model" ? (
           <>
-            <h1>Model comparison</h1>
+            <h1>Model evaluation</h1>
             <p>
               Synthetic holdout · 4,000 examples · Review threshold 25% · No
               real-world validation
@@ -668,9 +779,12 @@ function App({ analyst, page }) {
               ))}
             </section>
             <p>
-              LightGBM scores checkout orders. Scores of 25–74 require review
-              and 75–100 stop checkout. Synthetic labels reflect assumptions
-              about amount, device, location and recent activity.
+              The first two models share checkout labels. UPI and merchant
+              models use separate synthetic labels, so their metrics cannot be
+              directly compared. The highest applicable LightGBM score
+              determines the decision. Scores of 25–74 require review and 75–100
+              stop checkout. Synthetic labels reflect assumptions about customer
+              activity, UPI requests and merchant history.
             </p>
           </>
         ) : (
@@ -743,7 +857,7 @@ function App({ analyst, page }) {
                 <h2 className="mr-auto">Transaction feed</h2>
                 <input
                   type="search"
-                  placeholder="Search ID, name or item"
+                  placeholder="ID, seller, UPI or item"
                   value={q}
                   onChange={(e) => search(e.target.value)}
                 />
@@ -788,9 +902,17 @@ function App({ analyst, page }) {
                           </p>
                         </td>
                         <td>#{r.id}</td>
-                        <td>{r.product}</td>
+                        <td>
+                          {r.product}
+                          <p>
+                            {r.merchant} · {r.method}
+                          </p>
+                        </td>
                         <td>{money(r.amount)}</td>
-                        <td>{r.risk}</td>
+                        <td>
+                          {r.risk}
+                          <p>{r.driver}</p>
+                        </td>
                         <td>
                           <strong className={r.status}>{r.status}</strong>
                         </td>

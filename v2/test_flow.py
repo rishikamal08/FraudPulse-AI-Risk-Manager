@@ -121,3 +121,26 @@ class Flow(unittest.TestCase):
         self.assertEqual(a.post("/customer/login", json=body).status_code, 200)
         self.assertEqual(a.get("/customer/orders").json()["rows"][0]["id"], order["id"])
         self.assertTrue(a.post("/pay/" + order["id"]).json()["paid"])
+
+    def test_payment_scenarios(self):
+        visitor = TestClient(app.app)
+        visitor.get("/session")
+
+        def check(**signals):
+            return visitor.post(
+                "/checkout", json={"product": "Studio buds", **signals}
+            ).json()
+
+        safe = check(method="UPI")
+        review = check(method="UPI", collect=True)
+        scam = check(method="UPI", collect=True, mismatch=True)
+        merchant = check(merchant="Demo Outlet")
+        self.assertEqual(safe["decision"], "Approved")
+        self.assertEqual(review["decision"], "Review")
+        self.assertEqual(scam["driver"], "UPI")
+        self.assertEqual(merchant["driver"], "Merchant")
+        self.assertNotIn("UPI", merchant["scores"])
+        for order in [scam, merchant]:
+            self.assertEqual(order["risk"], max(order["scores"].values()))
+            self.assertEqual(order["decision"], "Blocked")
+            self.assertEqual(visitor.post("/pay/" + order["id"]).status_code, 409)

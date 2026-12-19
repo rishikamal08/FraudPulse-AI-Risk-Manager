@@ -16,7 +16,7 @@ Use separate accounts with no orders in the past minute.
 - Dev, Pro laptop, new device only. Open the matching row in Monitor, approve it and return to checkout.
 - Nina, Pro laptop, both boxes checked. The payment step should be unavailable.
 
-Start stream runs on the server for up to five minutes, even if you close the tab. Simulate spike creates 12 high-risk attempts. Click a bar or transaction to view LightGBM Tree SHAP values in log odds. The latest 300 rows appear in Monitor. The database persists older orders. Each startup regenerates 20,000 deterministic synthetic examples with invented labels and holds out 4,000. These measurements only test the simulation. Historical IEEE-CIS analysis is separate in ../src.
+Start stream runs on the server for up to five minutes, even if you close the tab. Simulate spike creates 12 high-risk attempts. Click a bar or transaction to view LightGBM Tree SHAP values in log odds. The latest 300 rows appear in Monitor. The database persists older orders. Each startup regenerates 20,000 deterministic synthetic examples per model task with invented labels and holds out 4,000. These measurements only test the simulation. Historical IEEE-CIS analysis is separate in ../src.
 
 ## Optional integrations
 
@@ -35,3 +35,11 @@ Use HTTPS and a single server worker. Analyst sessions expire after eight hours 
 Open / to register with a demo username and unique test password. Passwords are hashed with Argon2id. The customer dashboard shows the signed-in user's last 100 orders. Orders update every three seconds and can be reopened after approval. Guest orders stay separate. Use a different browser profile for analyst access.
 
 Sessions last eight hours and are revoked on sign-out or server restart. Accounts and orders use DATABASE_URL or the local SQLite file. On Render free hosting the file can disappear after a restart or deployment. Use synthetic data only. There is no email verification or password recovery.
+
+## UPI and merchant risk scenarios
+
+In Shop select Studio buds, keep the default device and location, and use a fresh guest session. Choose UPI and tick Unexpected collect request to try a review. Add Payee name mismatch to try a block. With Standard selected, choose Demo Outlet to test merchant risk independently. The analyst can search for UPI or a seller and open the order to see each score and the leading model's SHAP contributions.
+
+Three LightGBM models evaluate checkout behavior, fictional merchant snapshots, and (only for UPI) payment context. The maximum rounded score sets the initial decision. Scores below 25 allow demo checkout, 25–74 go to review, and 75 or higher stop it. Merchant dispute rates, sales multiples, account age and payout changes are scenario fixtures. The UPI flags and device signals are user-selected. Only recent attempt counts come from order history.
+
+Each model uses synthetic labels and a separate 4,000-example synthetic holdout. Scores are demonstration indices, not validated probabilities or evidence of wrongdoing. The UPI selector does not route money or read banking apps. Do not collect PINs, OTPs, or personal payment details. Real monitoring requires an authorized provider feed, verified merchant histories, labeled outcomes, privacy controls and prospective evaluation before enforcing decisions.
