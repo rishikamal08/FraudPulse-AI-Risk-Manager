@@ -16,10 +16,16 @@ Use separate accounts with no orders in the past minute.
 - Dev, Pro laptop, new device only. Open the matching row in Monitor, approve it and return to checkout.
 - Nina, Pro laptop, both boxes checked. The payment step should be unavailable.
 
-Start stream runs while the browser tab stays open. Simulate spike creates 12 high-risk attempts. Click a bar or transaction to view LightGBM Tree SHAP values in log odds. The latest 300 rows appear in Monitor. The database persists older orders. Each startup regenerates 20,000 deterministic synthetic examples with invented labels and holds out 4,000. These measurements only test the simulation. Historical IEEE-CIS analysis is separate in ../src.
+Start stream runs on the server for up to five minutes, even if you close the tab. Simulate spike creates 12 high-risk attempts. Click a bar or transaction to view LightGBM Tree SHAP values in log odds. The latest 300 rows appear in Monitor. The database persists older orders. Each startup regenerates 20,000 deterministic synthetic examples with invented labels and holds out 4,000. These measurements only test the simulation. Historical IEEE-CIS analysis is separate in ../src.
 
 ## Optional integrations
 
 Set DATABASE_URL to postgresql+psycopg://user:password@localhost/fraudpulse for an existing empty PostgreSQL database. Otherwise pulse.db uses SQLite. Set RAZORPAY_KEY_ID (rzp_test_ prefix) and RAZORPAY_KEY_SECRET in the server environment before startup for Razorpay test checkout. Keep secrets out of source control. The server validates the returned signature against its stored order ID. A signed callback does not establish capture or settlement.
 
-Use only in a trusted private demo. No user authentication or role separation is implemented. Device and location flags are supplied by the tester. Do not use real customer data. Before any merchant trial add authenticated roles, authoritative signals, rate limits, concurrency controls, payment reconciliation and audit logging. Validate on representative time-split labeled data and run in shadow mode before considering enforcement.
+Use only in a trusted private demo. A shared analyst password protects the feed and review actions. Guests access only their own shop orders. Device and location flags are supplied by the tester. Do not use real customer data. Before any merchant trial add authenticated roles, authoritative signals, rate limits, concurrency controls, payment reconciliation and audit logging. Validate on representative time-split labeled data and run in shadow mode before considering enforcement.
+
+## Analyst access
+
+Before starting the server set FRAUDPULSE_ANALYST_PASSWORD in its environment to a unique, randomly generated password with at least 16 characters. Never commit this value. Sign in at the root URL. If the password is missing or too short, analyst access stays disabled. Open /#shop in a separate browser for guest checkout.
+
+Use HTTPS and a single server worker. Analyst sessions expire after eight hours or on restart. Sign out revokes the current session. Restart after changing the password. The stream, IP limits and session registry are in memory. Guest cookies expire after eight hours. This sandbox has no individual staff identities or production payment support.

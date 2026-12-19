@@ -3,16 +3,27 @@ from typing import Literal
 from pathlib import Path
 import httpx
 import sqlalchemy as s
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Depends,
+    Request,
+    FastAPI,
+    HTTPException,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
 if __package__:
+    from . import access
     from .engine import score, metrics
 else:
+    import access
     from engine import score, metrics
 
 app = FastAPI()
+access.register(app)
 db = s.create_engine(os.getenv("DATABASE_URL", "sqlite:///pulse.db"))
 meta = s.MetaData()
 orders = s.Table(
@@ -43,7 +54,7 @@ class Cart(BaseModel):
 
 def present(row):
     return dict(
-        **row.data,
+        **{k: v for k, v in row.data.items() if k != "owner"},
         id=row.id,
         created=row.created,
         account=row.account,
@@ -53,14 +64,16 @@ def present(row):
     )
 
 
-def read(c, id):
+def read(c, id, request=None):
     row = c.execute(s.select(orders).where(orders.c.id == id)).first()
-    if not row:
+    if not row or (
+        request is not None and row.data.get("owner") != access.owner(request)
+    ):
         raise HTTPException(404, "Order missing")
     return row
 
 
-def create(cart, sim=False):
+def create(cart, sim=False, owner=None):
     now = time.time()
     account = "Sim-" + str(random.randrange(20)) if sim else cart.account
     with db.begin() as c:
@@ -68,7 +81,11 @@ def create(cart, sim=False):
             c.scalar(
                 s.select(s.func.count())
                 .select_from(orders)
-                .where(orders.c.account == account, orders.c.created > now - 60)
+                .where(
+                    orders.c.account == account,
+                    orders.c.data["owner"].as_string() == owner,
+                    orders.c.created > now - 60,
+                )
             )
             + 1
         )
@@ -83,6 +100,7 @@ def create(cart, sim=False):
             location=cart.location,
             attempts=count,
             sim=sim,
+            owner=owner,
         )
         id = secrets.token_hex(6)
         c.execute(
@@ -94,11 +112,11 @@ def create(cart, sim=False):
 
 
 @app.post("/checkout")
-def checkout(cart: Cart):
-    return create(cart)
+def checkout(cart: Cart, request: Request):
+    return create(cart, owner=access.owner(request))
 
 
-@app.post("/simulate")
+@app.post("/simulate", dependencies=[Depends(access.analyst)])
 def simulate(mode: Literal["stream", "spike"] = "stream"):
     for _ in range(12 if mode == "spike" else 1):
         spike = mode == "spike"
@@ -113,37 +131,76 @@ def simulate(mode: Literal["stream", "spike"] = "stream"):
     return {"ok": True}
 
 
-@app.get("/feed")
+@app.get("/catalog")
+def catalog():
+    return dict(prices=prices, key=key, rows=[], metrics={})
+
+
+stream_task = None
+
+
+async def generate():
+    for _ in range(150):
+        await asyncio.to_thread(simulate, "stream")
+        await asyncio.sleep(2)
+
+
+@app.post("/stream/{state}", dependencies=[Depends(access.analyst)])
+async def stream(state: Literal["start", "stop"]):
+    global stream_task
+    if state == "start" and (stream_task is None or stream_task.done()):
+        stream_task = asyncio.create_task(generate())
+    elif state == "stop" and stream_task:
+        stream_task.cancel()
+        stream_task = None
+    return {"ok": True}
+
+
+@app.get("/feed", dependencies=[Depends(access.analyst)])
 def feed():
     with db.connect() as c:
         rows = c.execute(s.select(orders).order_by(orders.c.created.desc()).limit(300))
         return dict(
-            rows=list(map(present, rows)), prices=prices, key=key, metrics=metrics
+            running=stream_task is not None and not stream_task.done(),
+            rows=list(map(present, rows)),
+            prices=prices,
+            key=key,
+            metrics=metrics,
         )
 
 
 @app.websocket("/live")
 async def live(ws: WebSocket):
+    if not access.active(ws) or not access.local(
+        ws.headers.get("origin"), ws.headers.get("host")
+    ):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     previous = None
     try:
-        while True:
+        while access.active(ws):
             current = await asyncio.to_thread(feed)
             if previous != current:
                 await ws.send_json(current)
                 previous = current
-            await asyncio.sleep(1)
+            try:
+                await asyncio.wait_for(ws.receive_text(), timeout=1)
+                break
+            except asyncio.TimeoutError:
+                pass
+        await ws.close(code=1008)
     except (WebSocketDisconnect, OSError):
         pass
 
 
 @app.get("/order/{id}")
-def order(id: str):
+def order(request: Request, id: str):
     with db.connect() as c:
-        return present(read(c, id))
+        return present(read(c, id, request))
 
 
-@app.post("/review/{id}/{decision}")
+@app.post("/review/{id}/{decision}", dependencies=[Depends(access.analyst)])
 def review(id: str, decision: Literal["Approved", "Blocked"]):
     with db.begin() as c:
         if not c.execute(
@@ -156,9 +213,9 @@ def review(id: str, decision: Literal["Approved", "Blocked"]):
 
 
 @app.post("/pay/{id}")
-def pay(id: str):
+def pay(request: Request, id: str):
     with db.begin() as c:
-        r = read(c, id)
+        r = read(c, id, request)
         if r.status != "Approved" or r.data["sim"] or r.payment:
             raise HTTPException(409, "Payment unavailable")
         if not r.gateway:
@@ -185,7 +242,7 @@ def pay(id: str):
                 )
                 .values(**values)
             )
-        return present(read(c, id))
+        return present(read(c, id, request))
 
 
 class Receipt(BaseModel):
@@ -195,9 +252,9 @@ class Receipt(BaseModel):
 
 
 @app.post("/verify/{id}")
-def verify(id: str, receipt: Receipt):
+def verify(request: Request, id: str, receipt: Receipt):
     with db.begin() as c:
-        r = read(c, id)
+        r = read(c, id, request)
         if (
             not key
             or not r.gateway
@@ -216,14 +273,18 @@ def verify(id: str, receipt: Receipt):
             .where(orders.c.id == id)
             .values(payment=receipt.razorpay_payment_id)
         )
-        return present(read(c, id))
+        return present(read(c, id, request))
 
 
 @app.get("/source.zip")
 def download():
     if not Path("FraudPulse.zip").is_file():
-        return RedirectResponse("https://github.com/rishikamal08/FraudPulse-AI-Risk-Manager/archive/refs/heads/main.zip")
+        return RedirectResponse(
+            "https://github.com/rishikamal08/FraudPulse-AI-Risk-Manager/archive/refs/heads/main.zip"
+        )
     return FileResponse("FraudPulse.zip", filename="FraudPulse.zip")
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent / "public", html=True))
+app.mount(
+    "/", StaticFiles(directory=Path(__file__).resolve().parent / "public", html=True)
+)

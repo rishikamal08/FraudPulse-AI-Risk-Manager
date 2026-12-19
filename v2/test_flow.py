@@ -12,6 +12,9 @@ os.environ.update(
 import app
 
 client = TestClient(app.app)
+client.get("/session")
+app.access.secret = "test-only-password-123"
+client.post("/login", json={"password": app.access.secret})
 
 
 class Flow(unittest.TestCase):
@@ -60,3 +63,26 @@ class Flow(unittest.TestCase):
                 b"test", b"order1|pay1", "sha256"
             ).hex()
             self.assertTrue(client.post("/verify/" + oid, json=receipt).json()["paid"])
+
+    def test_guest_isolation(self):
+        a, b = TestClient(app.app), TestClient(app.app)
+        for visitor in [a, b]:
+            visitor.get("/session")
+            self.assertEqual(visitor.get("/feed").status_code, 401)
+            for path in ["/stream/start", "/simulate", "/review/x/Approved"]:
+                self.assertEqual(visitor.post(path).status_code, 401)
+        order = a.post("/checkout", json={"product": "Studio buds"}).json()
+        self.assertNotIn("owner", order)
+        self.assertEqual(b.get("/order/" + order["id"]).status_code, 404)
+        self.assertEqual(b.post("/pay/" + order["id"]).status_code, 404)
+        self.assertEqual(a.post("/login", json={"password": "bad"}).status_code, 401)
+        a.post("/login", json={"password": app.access.secret})
+        token = a.cookies.get("fp_auth")
+        self.assertEqual(a.get("/feed").status_code, 200)
+        self.assertEqual(
+            a.post("/simulate", headers={"origin": "https://example.org"}).status_code,
+            403,
+        )
+        a.post("/logout")
+        a.cookies.set("fp_auth", token)
+        self.assertEqual(a.get("/feed").status_code, 401)

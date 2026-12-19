@@ -202,31 +202,91 @@ function Shop({ data, run }) {
     </>
   );
 }
-function App() {
+function Gate() {
+  const [session, setSession] = useState(null),
+    [error, warn] = useState(""),
+    [hash, page] = useState(location.hash);
+  useEffect(() => {
+    window.onhashchange = () => page(location.hash);
+    fetch("/session")
+      .then((r) => r.json())
+      .then(setSession)
+      .catch(() => warn("Unable to connect. Refresh to retry."));
+  }, []);
+  if (!session) return <main>{error || "Connecting to FraudPulse…"}</main>;
+  if (session.analyst || hash === "#shop")
+    return <App analyst={session.analyst} page={hash} />;
+  return (
+    <main className="max-w-md mx-auto mt-12">
+      <article style={{ padding: 32 }}>
+        <div className="brand" style={{ color: "#14243b" }}>
+          <Activity /> FraudPulse
+        </div>
+        <h1 className="mt-7">Analyst sign in</h1>
+        <p>Monitor live orders and review flagged activity.</p>
+        <form
+          className="my-6"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await post("/login", {
+                password: e.currentTarget.password.value,
+              });
+              location.reload();
+            } catch (err) {
+              warn(err.message);
+            }
+          }}
+        >
+          <label>
+            Analyst password
+            <input
+              type="password"
+              autoComplete="current-password"
+              required
+              name="password"
+              className="block border rounded-lg w-full p-3 mt-2 mb-4"
+            />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button className="primary w-full justify-center mt-3">
+            Sign in <ArrowRight />
+          </button>
+        </form>
+        <hr />
+        <a href="#shop" className="mt-6 font-semibold text-teal-800">
+          <ShoppingBag /> Open demo shop
+        </a>
+        <p className="mt-2">Guest checkout · No real charges</p>
+      </article>
+    </main>
+  );
+}
+function App({ analyst, page }) {
   const [data, set] = useState({ rows: [], prices: {}, metrics: {} }),
     [live, connect] = useState(false),
-    [running, toggle] = useState(false),
+    running = data.running,
     [filter, choose] = useState("All"),
     [q, search] = useState(""),
     [id, open] = useState(null),
-    [page, nav] = useState(location.hash),
     [error, warn] = useState("");
   async function run(fn) {
     warn("");
     try {
       await fn();
-      set(await (await fetch("/feed")).json());
+      const res = await fetch(analyst ? "/feed" : "/catalog");
+      if (res.status === 401) return location.reload();
+      set(await res.json());
     } catch (e) {
       warn(e.message);
     }
   }
   useEffect(() => {
-    window.onhashchange = () => {
-      nav(location.hash);
-      open(null);
-    };
+    let closed = false,
+      ws,
+      timer;
     function start() {
-      const ws = new WebSocket(
+      ws = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
           "/live",
@@ -236,21 +296,26 @@ function App() {
         connect(true);
       };
       ws.onclose = () => {
+        if (closed) return;
         connect(false);
-        setTimeout(start, 2000);
+        timer = setTimeout(async () => {
+          try {
+            const status = await (await fetch("/session")).json();
+            if (!status.analyst) return location.reload();
+          } catch {}
+          if (!closed) start();
+        }, 2000);
       };
     }
-    start();
+    if (analyst) start();
     run(async () => {});
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      ws?.close();
+    };
   }, []);
-  useEffect(() => {
-    if (running) {
-      const tick = () => run(() => post("/simulate"));
-      tick();
-      const timer = setInterval(tick, 1800);
-      return () => clearInterval(timer);
-    }
-  }, [running]);
+  useEffect(() => open(null), [page]);
   const rows = data.rows,
     focus = rows.find((r) => r.id === id);
   const list = rows.filter(
@@ -274,19 +339,34 @@ function App() {
             ["", "Monitor", LayoutDashboard],
             ["#shop", "Shop", ShoppingBag],
             ["#model", "Models", ChartNoAxesCombined],
-          ].map(([hash, name, Icon]) => (
-            <a
-              key={name}
-              className={page === hash ? "active" : ""}
-              href={hash || "#"}
-            >
-              <Icon />
-              {name}
-            </a>
-          ))}
-          <small className="ml-auto">
-            {live ? "● Connected" : "Connecting…"}
-          </small>
+          ]
+            .filter(([hash]) => analyst || hash !== "#model")
+            .map(([hash, name, Icon]) => (
+              <a
+                key={name}
+                className={page === hash ? "active" : ""}
+                href={hash || "#"}
+              >
+                <Icon />
+                {!analyst && !hash ? "Analyst login" : name}
+              </a>
+            ))}
+          {analyst && (
+            <>
+              <small className="ml-auto">
+                {live ? "● Connected" : "Connecting…"}
+              </small>
+              <button
+                className="text-slate-900"
+                onClick={async () => {
+                  await post("/logout");
+                  location.reload();
+                }}
+              >
+                Sign out
+              </button>
+            </>
+          )}
         </nav>
       </header>
       <main>
@@ -327,16 +407,23 @@ function App() {
             <section className="flex flex-wrap gap-4 justify-between items-center">
               <div>
                 <h1>Risk overview</h1>
-                <p>Sandbox · Latest 300 transactions · Synthetic model</p>
+                <p>
+                  Live checkout · Latest 300 · Demo stream stops after 5 min
+                </p>
               </div>
               <div className="flex gap-3">
                 <button onClick={() => run(() => post("/simulate?mode=spike"))}>
                   <Zap />
                   Simulate spike
                 </button>
-                <button className="primary" onClick={() => toggle(!running)}>
+                <button
+                  className="primary"
+                  onClick={() =>
+                    run(() => post("/stream/" + (running ? "stop" : "start")))
+                  }
+                >
                   {running ? <Pause /> : <Play />}
-                  {running ? "Pause" : "Start"} stream
+                  {running ? "Stop" : "Start"} stream
                 </button>
               </div>
             </section>
@@ -419,7 +506,16 @@ function App() {
                         <td>
                           {new Date(r.created * 1000).toLocaleTimeString()}
                         </td>
-                        <td>{r.account}</td>
+                        <td>
+                          {r.account}
+                          <p>
+                            {r.sim
+                              ? "Simulator"
+                              : r.paid
+                                ? "Test payment complete"
+                                : "Shop · Unpaid"}
+                          </p>
+                        </td>
                         <td>#{r.id}</td>
                         <td>{r.product}</td>
                         <td>{money(r.amount)}</td>
@@ -482,11 +578,11 @@ function App() {
           </>
         )}
         <footer>
-          FraudPulse 2.0 · Local sandbox{" "}
+          FraudPulse 2.0 · Payment sandbox{" "}
           <a href="/source.zip">Download project</a>
         </footer>
       </main>
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(<Gate />);
