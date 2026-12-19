@@ -5,3 +5,4 @@ psycopg[binary]
 lightgbm
 scikit-learn
 httpx
+argon2-cffi

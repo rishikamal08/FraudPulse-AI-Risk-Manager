@@ -38,6 +38,7 @@ orders = s.Table(
     s.Column("payment", s.String),
 )
 meta.create_all(db)
+access.customers.register(app, db, access.cookie)
 key = os.getenv("RAZORPAY_KEY_ID", "")
 secret = os.getenv("RAZORPAY_KEY_SECRET", "")
 if (key or secret) and not (key.startswith("rzp_test_") and secret):
@@ -73,9 +74,13 @@ def read(c, id, request=None):
     return row
 
 
-def create(cart, sim=False, owner=None):
+def create(cart, sim=False, owner=None, username=None):
     now = time.time()
-    account = "Sim-" + str(random.randrange(20)) if sim else cart.account
+    account = (
+        "Sim-" + str(random.randrange(20))
+        if sim
+        else ("@" + username if username else cart.account)
+    )
     with db.begin() as c:
         count = (
             c.scalar(
@@ -113,7 +118,24 @@ def create(cart, sim=False, owner=None):
 
 @app.post("/checkout")
 def checkout(cart: Cart, request: Request):
-    return create(cart, owner=access.owner(request))
+    owner = access.owner(request)
+    user = access.customers.current(request)
+    return create(cart, owner=owner, username=user[1] if user else None)
+
+
+@app.get("/customer/orders")
+def history(request: Request):
+    user = access.customers.current(request)
+    if not user:
+        raise HTTPException(401, "Sign in again")
+    with db.connect() as c:
+        rows = c.execute(
+            s.select(orders)
+            .where(orders.c.data["owner"].as_string() == user[0])
+            .order_by(orders.c.created.desc())
+            .limit(100)
+        )
+        return {"username": user[1], "rows": [present(row) for row in rows]}
 
 
 @app.post("/simulate", dependencies=[Depends(access.analyst)])

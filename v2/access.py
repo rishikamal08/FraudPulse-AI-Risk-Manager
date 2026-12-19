@@ -7,6 +7,11 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+if __package__:
+    from . import customers
+else:
+    import customers
+
 secret = os.getenv("FRAUDPULSE_ANALYST_PASSWORD", "")
 sessions = {}
 limits = defaultdict(deque)
@@ -27,6 +32,11 @@ def analyst(request: Request):
 
 def owner(request: Request):
     token = request.cookies.get("fp_shop")
+    if token and token.startswith("member."):
+        user = customers.current(request)
+        if not user:
+            raise HTTPException(401, "Sign in again")
+        return user[0]
     if not token:
         raise HTTPException(401, "Refresh the shop to start a session")
     return hashlib.sha256(token.encode()).hexdigest()
@@ -57,7 +67,11 @@ def register(app):
             ):
                 return JSONResponse({"detail": "Origin rejected"}, 403)
             addr = request.client.host if request.client else "unknown"
-            login = request.url.path.rstrip("/") == "/login"
+            login = request.url.path.rstrip("/") in {
+                "/login",
+                "/customer/login",
+                "/customer/register",
+            }
             now = time.monotonic()
             if len(limits) > 4096:
                 for k in list(limits):
@@ -78,8 +92,13 @@ def register(app):
 
     @app.get("/session")
     async def session(request: Request):
-        response = JSONResponse({"analyst": active(request)})
-        if not request.cookies.get("fp_shop"):
+        user = customers.current(request)
+        response = JSONResponse(
+            {"analyst": active(request), "username": user[1] if user else None}
+        )
+        if not request.cookies.get("fp_shop") or (
+            not user and request.cookies.get("fp_shop", "").startswith("member.")
+        ):
             cookie(response, request, "fp_shop", secrets.token_urlsafe(32))
         return response
 

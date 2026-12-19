@@ -260,3 +260,76 @@ footer a {
     height: 110px;
   }
 }
+.portal {
+  max-width: 980px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 7vh auto;
+  filter: drop-shadow(0 18px 35px #15264012);
+}
+.portal article {
+  padding: clamp(24px, 4vw, 54px);
+  border-radius: 0 22px 22px 0;
+}
+.welcome {
+  border-radius: 22px 0 0 22px;
+  background:
+    radial-gradient(ellipse at bottom right, #08786b, transparent 70%), #10233b;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 38px;
+  padding: clamp(24px, 4vw, 54px);
+}
+.welcome h1 {
+  font-size: clamp(32px, 4vw, 50px);
+  line-height: 1.08;
+  letter-spacing: -2px;
+  margin: 15px 0;
+}
+.welcome p {
+  color: #bfede9;
+  font-size: 15px;
+}
+.portal input {
+  display: block;
+  border: 1px solid #cdd8e2;
+  padding: 12px;
+  border-radius: 9px;
+  margin: 6px 0 18px;
+  width: 100%;
+  font-weight: 400;
+}
+.portal label {
+  font-weight: 600;
+}
+.orderRow {
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  border-top: 1px solid #e9eff5;
+  padding: 18px 0;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+@media (max-width: 700px) {
+  .portal {
+    grid-template-columns: 1fr;
+    margin: 0 auto;
+    padding: 14px;
+  }
+  .welcome {
+    border-radius: 16px 16px 0 0;
+    gap: 10px;
+  }
+  .welcome > div:nth-child(2) {
+    display: none;
+  }
+  .portal article {
+    border-radius: 0 0 16px 16px;
+  }
+  .orderRow span:first-child {
+    width: 100%;
+  }
+}

@@ -86,3 +86,38 @@ class Flow(unittest.TestCase):
         a.post("/logout")
         a.cookies.set("fp_auth", token)
         self.assertEqual(a.get("/feed").status_code, 401)
+
+    def test_customers(self):
+        a, b = TestClient(app.app), TestClient(app.app)
+        body = dict(username="Runner_01", password="example-test-password")
+        self.assertEqual(a.post("/customer/register", json=body).status_code, 200)
+        self.assertEqual(b.post("/customer/register", json=body).status_code, 409)
+        self.assertEqual(
+            b.post(
+                "/customer/login", json={**body, "password": "wrong-password"}
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            b.post(
+                "/customer/register", json={**body, "username": "Runner_02"}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(a.get("/feed").status_code, 401)
+        order = a.post(
+            "/checkout", json={"product": "Studio buds", "account": "Dev"}
+        ).json()
+        self.assertEqual(order["account"], "@runner_01")
+        self.assertEqual(b.get("/customer/orders").json()["rows"], [])
+        self.assertEqual(b.get("/order/" + order["id"]).status_code, 404)
+        self.assertEqual(b.post("/pay/" + order["id"]).status_code, 404)
+        old = a.cookies.get("fp_shop")
+        a.post("/customer/logout")
+        self.assertEqual(a.get("/customer/orders").status_code, 401)
+        revoked = TestClient(app.app)
+        revoked.cookies.set("fp_shop", old)
+        self.assertEqual(revoked.get("/order/" + order["id"]).status_code, 401)
+        self.assertEqual(a.post("/customer/login", json=body).status_code, 200)
+        self.assertEqual(a.get("/customer/orders").json()["rows"][0]["id"], order["id"])
+        self.assertTrue(a.post("/pay/" + order["id"]).json()["paid"])

@@ -25,7 +25,12 @@ async function post(path, data) {
     body: JSON.stringify(data),
   });
   const value = await res.json();
-  if (!res.ok) throw Error(value.detail);
+  if (!res.ok)
+    throw Error(
+      typeof value.detail === "string"
+        ? value.detail
+        : "Check your username and password length.",
+    );
   return value;
 }
 function Factors({ r }) {
@@ -65,14 +70,14 @@ function Factors({ r }) {
     </>
   );
 }
-function Shop({ data, run }) {
+function Shop({ data, run, name, initial = null }) {
   const [cart, set] = useState({
       account: "Asha",
       product: "Studio buds",
       device: false,
       location: false,
     }),
-    [r, update] = useState(null);
+    [r, update] = useState(initial);
   useEffect(() => {
     if (r?.status === "Review") {
       const timer = setInterval(async () => {
@@ -166,17 +171,21 @@ function Shop({ data, run }) {
           ) : (
             <>
               <h2>Test checkout</h2>
-              <label className="block my-5">
-                Customer{" "}
-                <select
-                  value={cart.account}
-                  onChange={(e) => set({ ...cart, account: e.target.value })}
-                >
-                  {["Asha", "Dev", "Nina"].map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </select>
-              </label>
+              {name ? (
+                <p className="my-5">Shopping as @{name}</p>
+              ) : (
+                <label className="block my-5">
+                  Customer{" "}
+                  <select
+                    value={cart.account}
+                    onChange={(e) => set({ ...cart, account: e.target.value })}
+                  >
+                    {["Asha", "Dev", "Nina"].map((n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {["device", "location"].map((k) => (
                 <label key={k} className="block my-4">
                   <input
@@ -202,6 +211,262 @@ function Shop({ data, run }) {
     </>
   );
 }
+function CustomerLogin() {
+  const [join, switchMode] = useState(false),
+    [error, warn] = useState(""),
+    [busy, wait] = useState(false);
+  return (
+    <main className="portal">
+      <section className="welcome">
+        <div className="brand">
+          <Activity /> FraudPulse
+        </div>
+        <div>
+          <p className="tracking-widest uppercase">Customer portal</p>
+          <h1>
+            Your orders,
+            <br />
+            in real time.
+          </h1>
+          <p>
+            Try a checkout, follow a review and see when your payment clears.
+          </p>
+        </div>
+        <a href="#shop">
+          <ShoppingBag /> Shop as a guest <ArrowRight />
+        </a>
+      </section>
+      <article>
+        <h1>{join ? "Create account" : "Customer sign in"}</h1>
+        <p className="mb-6">
+          Demo accounts may reset. Use a nickname and a unique test password.
+        </p>
+        <form
+          key={String(join)}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            wait(true);
+            warn("");
+            try {
+              await post(
+                join ? "/customer/register" : "/customer/login",
+                Object.fromEntries(new FormData(e.currentTarget)),
+              );
+              location.hash = "account";
+              location.reload();
+            } catch (err) {
+              warn(err.message);
+              wait(false);
+            }
+          }}
+        >
+          <label>
+            Username
+            <input
+              required
+              name="username"
+              autoComplete="username"
+              pattern={"[a-zA-Z][a-zA-Z0-9_]{2,23}"}
+              title="3–24 letters, numbers or underscores, starting with a letter"
+              placeholder="e.g. rishi_08"
+            />
+          </label>
+          <label>
+            Password
+            <input
+              required
+              name="password"
+              type="password"
+              minLength={12}
+              maxLength={128}
+              placeholder="At least 12 characters"
+              autoComplete={join ? "new-password" : "current-password"}
+            />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button disabled={busy} className="primary w-full justify-center">
+            {busy ? "Please wait…" : join ? "Create account" : "Sign in"}{" "}
+            <ArrowRight />
+          </button>
+        </form>
+        <button
+          className="w-full mt-3 justify-center"
+          onClick={() => {
+            switchMode(!join);
+            warn("");
+          }}
+        >
+          {join ? "Already registered? Sign in" : "Create account"}
+        </button>
+        <a href="#analyst" className="mt-7 text-teal-800 justify-center">
+          <ShieldCheck /> Analyst sign in
+        </a>
+      </article>
+    </main>
+  );
+}
+function Customer({ name, page }) {
+  const [rows, set] = useState(null),
+    [error, warn] = useState(""),
+    [data, catalog] = useState({ prices: {} }),
+    [selected, select] = useState(null);
+  async function run(fn) {
+    try {
+      warn("");
+      await fn();
+    } catch (err) {
+      warn(err.message);
+    }
+  }
+  useEffect(() => {
+    let done = false,
+      timer;
+    async function refresh() {
+      try {
+        const response = await fetch("/customer/orders");
+        if (done) return;
+        if (response.status === 401) return location.reload();
+        const value = await response.json();
+        if (value.username !== name) return location.reload();
+        set(value.rows);
+      } catch {
+        if (!done) warn("Orders unavailable. Reconnecting…");
+      }
+      if (!done) timer = setTimeout(refresh, 3000);
+    }
+    refresh();
+    run(async () => catalog(await (await fetch("/catalog")).json()));
+    return () => {
+      done = true;
+      clearTimeout(timer);
+    };
+  }, [name, page]);
+  const paid = rows?.filter((r) => r.paid) || [];
+  return (
+    <>
+      <header>
+        <nav>
+          <div className="brand">
+            <Activity />
+            FraudPulse
+          </div>
+          <a href="#account" className={page !== "#shop" ? "active" : ""}>
+            <LayoutDashboard /> My orders
+          </a>
+          <a
+            href="#shop"
+            onClick={() => select(null)}
+            className={page === "#shop" ? "active" : ""}
+          >
+            <ShoppingBag />
+            Shop
+          </a>
+          <button
+            className="ml-auto text-slate-900"
+            onClick={() =>
+              run(async () => {
+                await post("/customer/logout");
+                location.hash = "";
+                location.reload();
+              })
+            }
+          >
+            Sign out
+          </button>
+        </nav>
+      </header>
+      <main>
+        {error && <p role="alert">{error}</p>}
+        {page === "#shop" ? (
+          <Shop
+            key={selected?.id || "new"}
+            initial={selected}
+            name={name}
+            data={data}
+            run={run}
+          />
+        ) : (
+          <>
+            <div className="flex flex-wrap justify-between items-center gap-4">
+              <div>
+                <p>Customer account · @{name}</p>
+                <h1>My orders</h1>
+              </div>
+              <button
+                className="primary"
+                onClick={() => {
+                  select(null);
+                  location.hash = "shop";
+                }}
+              >
+                <ShoppingBag />
+                New order
+              </button>
+            </div>
+            {rows === null ? (
+              <p>Loading orders…</p>
+            ) : (
+              <>
+                <section className="grid sm:grid-cols-3 gap-4 my-6">
+                  {[
+                    ["Orders", rows.length],
+                    [
+                      "Under review",
+                      rows.filter((r) => r.status === "Review").length,
+                    ],
+                    [
+                      "Test payments",
+                      money(paid.reduce((n, r) => n + r.amount, 0)),
+                    ],
+                  ].map(([k, v]) => (
+                    <article key={k}>
+                      <p>{k}</p>
+                      <h1>{v}</h1>
+                    </article>
+                  ))}
+                </section>
+                <article>
+                  <h2>Recent orders</h2>
+                  <p>Latest 100 · Updates every 3 seconds · No real charges</p>
+                  {!rows.length && (
+                    <div className="empty">
+                      <ShoppingBag />
+                      Your first order will appear here.
+                    </div>
+                  )}
+                  {rows.map((r) => (
+                    <button
+                      className="orderRow"
+                      key={r.id}
+                      onClick={() => {
+                        select(r);
+                        location.hash = "shop";
+                      }}
+                    >
+                      <span className="text-left mr-auto">
+                        {r.product}
+                        <span className="block text-xs text-slate-500 font-normal">
+                          #{r.id} ·{" "}
+                          {new Date(r.created * 1000).toLocaleString()}
+                        </span>
+                      </span>
+                      <strong className={r.status}>
+                        {r.paid ? "Paid" : r.status}
+                      </strong>
+                      {money(r.amount)}
+                      <ArrowRight />
+                    </button>
+                  ))}
+                </article>
+              </>
+            )}
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
 function Gate() {
   const [session, setSession] = useState(null),
     [error, warn] = useState(""),
@@ -214,8 +479,12 @@ function Gate() {
       .catch(() => warn("Unable to connect. Refresh to retry."));
   }, []);
   if (!session) return <main>{error || "Connecting to FraudPulse…"}</main>;
+  if (session.username)
+    return <Customer name={session.username} page={hash} />;
+  if (!session.analyst && !["#analyst", "#shop"].includes(hash))
+    return <CustomerLogin />;
   if (session.analyst || hash === "#shop")
-    return <App analyst={session.analyst} page={hash} />;
+    return <App analyst={session.analyst} page={hash==="#analyst"?"":hash} />;
   return (
     <main className="max-w-md mx-auto mt-12">
       <article style={{ padding: 32 }}>
@@ -257,7 +526,9 @@ function Gate() {
         <a href="#shop" className="mt-6 font-semibold text-teal-800">
           <ShoppingBag /> Open demo shop
         </a>
-        <p className="mt-2">Guest checkout · No real charges</p>
+        <a href="#account" className="mt-4">
+          Customer sign in
+        </a>
       </article>
     </main>
   );
@@ -345,10 +616,10 @@ function App({ analyst, page }) {
               <a
                 key={name}
                 className={page === hash ? "active" : ""}
-                href={hash || "#"}
+                href={hash || (analyst ? "#" : "#account")}
               >
                 <Icon />
-                {!analyst && !hash ? "Analyst login" : name}
+                {!analyst && !hash ? "Customer login" : name}
               </a>
             ))}
           {analyst && (

@@ -26,6 +26,12 @@ Use only in a trusted private demo. A shared analyst password protects the feed 
 
 ## Analyst access
 
-Before starting the server set FRAUDPULSE_ANALYST_PASSWORD in its environment to a unique, randomly generated password with at least 16 characters. Never commit this value. Sign in at the root URL. If the password is missing or too short, analyst access stays disabled. Open /#shop in a separate browser for guest checkout.
+Before starting the server set FRAUDPULSE_ANALYST_PASSWORD in its environment to a unique, randomly generated password with at least 16 characters. Never commit this value. Sign in at /#analyst. If the password is missing or too short, analyst access stays disabled. Open /#shop in a separate browser for guest checkout.
 
 Use HTTPS and a single server worker. Analyst sessions expire after eight hours or on restart. Sign out revokes the current session. Restart after changing the password. The stream, IP limits and session registry are in memory. Guest cookies expire after eight hours. This sandbox has no individual staff identities or production payment support.
+
+## Customer portal
+
+Open / to register with a demo username and unique test password. Passwords are hashed with Argon2id. The customer dashboard shows the signed-in user's last 100 orders. Orders update every three seconds and can be reopened after approval. Guest orders stay separate. Use a different browser profile for analyst access.
+
+Sessions last eight hours and are revoked on sign-out or server restart. Accounts and orders use DATABASE_URL or the local SQLite file. On Render free hosting the file can disappear after a restart or deployment. Use synthetic data only. There is no email verification or password recovery.
