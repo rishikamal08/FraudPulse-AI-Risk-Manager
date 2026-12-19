@@ -6,7 +6,7 @@ From the v2 directory with Python 3.12 in a virtual environment, run
     python -m unittest test_flow
     python -m uvicorn app:app --port 3000
 
-Visit http://localhost:3000 and open http://localhost:3000/#shop in another tab. The browser bundle is included. To rebuild after editing ui.jsx or style.css, install Node 22+, run npm ci and then bash build.sh. The source download on the cloud preview serves a packaged snapshot. Locally, place your own FraudPulse.zip in v2 to enable that route.
+Visit http://localhost:3000 and open http://localhost:3000/#shop in another tab. The browser bundle is included. To rebuild after editing ui.jsx or style.css, install Node 22+, run npm ci and then bash build.sh. The source download on the cloud preview serves a packaged snapshot. Without a local snapshot the download redirects to the GitHub main branch archive.
 
 ## Try three orders
 

@@ -5,3 +5,5 @@ streamlit
 plotly
 joblib
 jupyter
+
+-r v2/requirements.txt

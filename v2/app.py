@@ -4,10 +4,13 @@ from pathlib import Path
 import httpx
 import sqlalchemy as s
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from engine import score, metrics
+if __package__:
+    from .engine import score, metrics
+else:
+    from engine import score, metrics
 
 app = FastAPI()
 db = s.create_engine(os.getenv("DATABASE_URL", "sqlite:///pulse.db"))
@@ -219,8 +222,8 @@ def verify(id: str, receipt: Receipt):
 @app.get("/source.zip")
 def download():
     if not Path("FraudPulse.zip").is_file():
-        raise HTTPException(404, "Source snapshot unavailable")
+        return RedirectResponse("https://github.com/rishikamal08/FraudPulse-AI-Risk-Manager/archive/refs/heads/main.zip")
     return FileResponse("FraudPulse.zip", filename="FraudPulse.zip")
 
 
-app.mount("/", StaticFiles(directory="public", html=True))
+app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent / "public", html=True))
