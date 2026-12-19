@@ -922,14 +922,17 @@ elif page == "Model Performance":
         "fraud detection model."
     )
 
-    # Known from latest threshold analysis
-
+    summary_path = RESULTS / "threshold_analysis_summary.json"
+    if not summary_path.exists():
+        st.info("Run src/threshold_analysis.py to generate test metrics.")
+        st.stop()
+    test = json.loads(summary_path.read_text())["held_out_test"]
     metrics = {
-        "Precision": 0.1469,
-        "Recall": 0.4029,
-        "F1 Score": 0.2153,
-        "PR-AUC": 0.1180,
-        "ROC-AUC": 0.7332
+        "Precision": test["precision"],
+        "Recall": test["recall"],
+        "F1 Score": test["f1"],
+        "PR-AUC": test["pr_auc"],
+        "ROC-AUC": test["roc_auc"]
     }
 
     cols = st.columns(5)
@@ -952,10 +955,10 @@ elif page == "Model Performance":
         "Confusion Matrix — Held-out Test Set"
     )
 
-    tp = 1242
-    fp = 7210
-    fn = 1841
-    tn = 78288
+    tp = test["true_positives"]
+    fp = test["false_positives"]
+    fn = test["false_negatives"]
+    tn = test["true_negatives"]
 
     matrix = np.array([
         [tn, fp],
@@ -993,17 +996,17 @@ elif page == "Model Performance":
     )
 
     st.markdown(
-        """
-        **Precision:** 14.69% of transactions flagged by the
+        f"""
+        **Precision:** {test["precision"]:.2%} of transactions flagged by the
         model were actually fraudulent.
 
-        **Recall:** 40.29% of fraudulent transactions were
+        **Recall:** {test["recall"]:.2%} of fraudulent transactions were
         detected at the selected threshold.
 
-        **PR-AUC:** 0.1180, which is especially relevant for
+        **PR-AUC:** {test["pr_auc"]:.4f}, which is especially relevant for
         this imbalanced fraud-detection problem.
 
-        **ROC-AUC:** 0.7332, indicating useful ranking
+        **ROC-AUC:** {test["roc_auc"]:.4f}, indicating useful ranking
         capability between fraudulent and legitimate
         transactions.
         """

@@ -1,3 +1,5 @@
+**New** · [Run the FraudPulse 2.0 checkout and monitoring sandbox](v2/README.md)
+
 # 🛡️ FraudPulse — AI Risk Manager
 
 ### Razorpay Buildathon | AI Risk Manager Track
