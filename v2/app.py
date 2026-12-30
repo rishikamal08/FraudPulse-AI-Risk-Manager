@@ -13,7 +13,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 if __package__:
     from . import access
@@ -279,7 +279,7 @@ def pay(request: Request, id: str):
 
 
 class Receipt(BaseModel):
-    razorpay_payment_id: str
+    razorpay_payment_id: str = Field(pattern=r"^[a-zA-Z0-9_]{1,80}$")
     razorpay_signature: str
     razorpay_order_id: str
 
@@ -301,9 +301,32 @@ def verify(request: Request, id: str, receipt: Receipt):
             receipt.razorpay_signature.encode(),
         ):
             raise HTTPException(400, "Invalid signature")
+        try:
+            result = httpx.get(
+                "https://api.razorpay.com/v1/payments/" + receipt.razorpay_payment_id,
+                auth=(key, secret),
+                timeout=8,
+            )
+            result.raise_for_status()
+            payment = result.json()
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(
+                502, "Test payment status unavailable. Retry verification."
+            )
+        if (
+            payment.get("order_id") != r.gateway
+            or payment.get("id") != receipt.razorpay_payment_id
+            or payment.get("amount") != r.data["amount"] * 100
+            or payment.get("currency") != "INR"
+        ):
+            raise HTTPException(409, "Payment details do not match the order")
+        if payment.get("status") != "captured":
+            raise HTTPException(
+                409, "Test payment has not been captured. Retry verification later."
+            )
         c.execute(
             orders.update()
-            .where(orders.c.id == id)
+            .where(orders.c.id == id, orders.c.payment.is_(None))
             .values(payment=receipt.razorpay_payment_id)
         )
         return present(read(c, id, request))

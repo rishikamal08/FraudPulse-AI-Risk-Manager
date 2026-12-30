@@ -192,8 +192,16 @@ function Shop({ data, run, name, initial = null }) {
       return () => clearInterval(timer);
     }
   }, [r?.id, r?.status]);
+  const [pending, saveReceipt] = useState(null);
   if (!data.prices[cart.product]) return <p>Loading shop…</p>;
+
+  async function verify(result) {
+    saveReceipt(result);
+    update(await post("/verify/" + r.id, result));
+    saveReceipt(null);
+  }
   async function pay() {
+    if (pending) return verify(pending);
     const order = await post("/pay/" + r.id);
     update(order);
     if (order.gateway) {
@@ -211,14 +219,16 @@ function Shop({ data, run, name, initial = null }) {
         amount: r.amount * 100,
         currency: "INR",
         name: "Pulse Supply · Test",
-        handler: (result) =>
-          run(async () => update(await post("/verify/" + r.id, result))),
+        handler: (result) => run(() => verify(result)),
       }).open();
     }
   }
   return (
     <>
       <h1>Pulse Supply</h1>
+      <a className="my-3 text-teal-800 font-semibold" href="/scan.html">
+        <ShieldCheck /> UPI Safety Scanner
+      </a>
       <p>
         Demo store · {data.key ? "Razorpay test mode" : "Simulated payments"} ·
         No real charges
@@ -255,12 +265,14 @@ function Shop({ data, run, name, initial = null }) {
               {r.paid ? (
                 <h3 className="mt-6">
                   {r.gateway
-                    ? "Test signature verified"
+                    ? "Razorpay test payment captured"
                     : "Simulated payment complete"}
                 </h3>
               ) : r.status === "Approved" ? (
                 <button className="primary mt-6" onClick={() => run(pay)}>
-                  Pay {money(r.amount)} · Test
+                  {pending
+                    ? "Retry verification"
+                    : "Pay " + money(r.amount) + " · Test"}
                 </button>
               ) : (
                 <p className="mt-6">
@@ -269,7 +281,13 @@ function Shop({ data, run, name, initial = null }) {
                     : "Checkout stopped due to high risk."}
                 </p>
               )}
-              <button className="mt-4" onClick={() => update(null)}>
+              <button
+                className="mt-4"
+                onClick={() => {
+                  saveReceipt(null);
+                  update(null);
+                }}
+              >
                 New order
               </button>
             </>
@@ -408,6 +426,9 @@ function CustomerLogin() {
         >
           {join ? "Already registered? Sign in" : "Create account"}
         </button>
+        <a className="mt-5 text-teal-800 justify-center" href="/scan.html">
+          <ShieldCheck /> UPI Safety Scanner
+        </a>
         <a href="#analyst" className="mt-7 text-teal-800 justify-center">
           <ShieldCheck /> Analyst sign in
         </a>
@@ -501,6 +522,12 @@ function Customer({ name, page }) {
               <div>
                 <p>Customer account · @{name}</p>
                 <h1>My orders</h1>
+                <a
+                  className="my-3 text-teal-800 font-semibold"
+                  href="/scan.html"
+                >
+                  <ShieldCheck /> UPI Safety Scanner
+                </a>
               </div>
               <button
                 className="primary"

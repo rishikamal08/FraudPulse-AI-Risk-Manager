@@ -62,7 +62,32 @@ class Flow(unittest.TestCase):
             receipt["razorpay_signature"] = hmac.digest(
                 b"test", b"order1|pay1", "sha256"
             ).hex()
-            self.assertTrue(client.post("/verify/" + oid, json=receipt).json()["paid"])
+            payment = dict(
+                order_id="order1",
+                id="pay1",
+                amount=8499900,
+                currency="INR",
+                status="captured",
+            )
+            with patch.object(app.httpx, "get") as lookup:
+                for fields, expected in [
+                    ({"status": "authorized"}, 409),
+                    ({"amount": 1}, 409),
+                    ({}, 200),
+                ]:
+                    lookup.return_value = httpx.Response(
+                        200,
+                        json={**payment, **fields},
+                        request=httpx.Request("GET", "https://example.org"),
+                    )
+                    res = client.post("/verify/" + oid, json=receipt)
+                    self.assertEqual(res.status_code, expected)
+                    self.assertEqual(
+                        client.get("/order/" + oid).json()["paid"], expected == 200
+                    )
+                self.assertEqual(
+                    client.post("/verify/" + oid, json=receipt).status_code, 409
+                )
 
     def test_guest_isolation(self):
         a, b = TestClient(app.app), TestClient(app.app)

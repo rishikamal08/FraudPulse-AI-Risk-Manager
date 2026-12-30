@@ -43,3 +43,9 @@ In Shop select Studio buds, keep the default device and location, and use a fres
 Three LightGBM models evaluate checkout behavior, fictional merchant snapshots, and (only for UPI) payment context. The maximum rounded score sets the initial decision. Scores below 25 allow demo checkout, 25–74 go to review, and 75 or higher stop it. Merchant dispute rates, sales multiples, account age and payout changes are scenario fixtures. The UPI flags and device signals are user-selected. Only recent attempt counts come from order history.
 
 Each model uses synthetic labels and a separate 4,000-example synthetic holdout. Scores are demonstration indices, not validated probabilities or evidence of wrongdoing. The UPI selector does not route money or read banking apps. Do not collect PINs, OTPs, or personal payment details. Real monitoring requires an authorized provider feed, verified merchant histories, labeled outcomes, privacy controls and prospective evaluation before enforcing decisions.
+
+## UPI Safety Scanner
+
+Open /scan.html over HTTPS or localhost. Choose one QR image, allow camera access, paste a upi://pay link or try the fictional example. Compare the ID with one obtained independently. The scanner processes data locally and never opens links or sends payments. The warnings use rules, cannot verify the QR issuer and cannot establish that a code is safe. Run node upi.test.mjs after npm ci for decoding and validation tests.
+
+For Razorpay Test Mode configure both test keys in the server environment and enable automatic capture in your test account. After a signed checkout callback the server fetches the payment and checks its order, amount, INR currency and captured status. If capture is delayed, retry verification in the same tab. There is no background reconciliation after the tab closes.
